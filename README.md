@@ -1,4 +1,4 @@
-# Ultron 0.2 • Windows preview
+# Ultron 0.3 • Windows preview
 
 An original personal assistant prototype with an animated particle sphere, optional voice input and spoken replies, a local task list and a single countdown. This standalone build does not contain OpenUltron source, desktop automation, always-on listening or a native overlay.
 
@@ -6,11 +6,18 @@ An original personal assistant prototype with an animated particle sphere, optio
 
 [Download Ultron-Setup-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-Setup-x64.exe) · [SHA-256](SHA256SUMS)
 
-Close any previous copy. Run the installer and select OK. It installs into `%LOCALAPPDATA%\UltronPreview` and writes launch and uninstall scripts to the current user's Start menu Programs folder. Open **Ultron Preview** from Start or run `%LOCALAPPDATA%\UltronPreview\Start.cmd`. To remove the program, open **Uninstall Ultron Preview** in Start or run its script via Win+R → `shell:programs`. Browser data remains. Installing over an earlier copy replaces the three bundled app files and two menu scripts.
+### Install and launch
 
-The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-Setup-x64.exe` in PowerShell and compare against SHA256SUMS. The source ZIP is an alternative. The installer works offline and does not install Python. Without Python 3.11+ it opens the basic HTML dashboard. Full chat requires Python and a separately configured API key.
+1. Close older copies. If you installed the 0.1 or 0.2 preview, run **Uninstall Ultron Preview** first. Version 0.3 uses a separate directory. Your browser task data stays in the same browser profile.
+2. Run the offline setup wizard. Choose whether to add a desktop shortcut. The installer places the app and a private copy of Python 3.14.11 in `%LOCALAPPDATA%\Programs\Ultron`. It does not change your system Python or PATH.
+3. Open **Ultron** from Start. The app runs on 127.0.0.1:8771 and opens your default browser. Edge or Chrome is recommended for dictation. Use **Quit Ultron** at the bottom of the dashboard before installing updates or uninstalling. Closing a browser tab alone leaves the local server running. Reopening Ultron brings the dashboard back.
+4. To uninstall, use Windows Settings → Apps → Installed apps → Ultron → Uninstall. Browser data remains.
 
-To rebuild on x86-64 Linux with GCC and GNU binutils supporting i386pep, run `python installer/build.py`. This checks embedded files and simulates setup with mock Windows APIs. A native Windows install / launch / uninstall test is still needed.
+The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-Setup-x64.exe` in PowerShell and compare against SHA256SUMS. Installation and local commands work offline. Cloud services need internet access and credentials.
+
+### Build
+
+On Linux with NSIS 3.11 and Python 3.11+, run `python installer/build.py`. The script verifies the SHA-256 of the official Python embeddable ZIP and bundles the runtime including its license. Set ULTRON_RUNTIME_ZIP to use a local archive. MAKENSIS can point to the compiler executable. Verify extracted runtime files against that ZIP and test install, launch, quit, relaunch and uninstall on Windows x64 before production rollout.
 
 ## Start from source
 
@@ -22,7 +29,7 @@ Talk starts one dictation session. Review the transcript and press Send. Microph
 
 ## Settings
 
-1. Launch through Start.cmd with Python 3.11+. Select Settings. Choose OpenRouter, Gemini, DeepSeek or OpenAI. Enter that provider's API key and click List models, or type an exact model ID. Choose a text chat model. Some models in provider catalogs support other operations only.
+1. Launch Ultron from Start or run Start.cmd from source. Select Settings. Choose OpenRouter, Gemini, DeepSeek or OpenAI. Enter that provider's API key and click List models, or type an exact model ID. Choose a text chat model. Some models in provider catalogs support other operations only.
 2. For ElevenLabs, choose it under Voice service, enter a separate key, then select List voices or paste your voice ID. The list shows up to 100 accessible voices. Preview uses billable speech synthesis. Choose Browser for system speech.
 3. Pick a color. Apply settings resets AI context and turns speech off. Use AI on the dashboard to toggle cloud chat, and Voice to enable spoken replies. To switch providers, reopen Settings. The previous chat stays visible but is not included in the new model's context.
 4. Pasted keys are held in this tab's memory and sent to the local Python process for each applicable request. Reload or Forget pasted keys to clear them. Only provider, model IDs, voice settings, color and tasks persist in browser storage. Never type keys in chat or commit them. For persistent access, the launcher can read OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY and ELEVENLABS_API_KEY from its environment. Pasted keys take priority. ULTRON_MODEL sets the OpenAI fallback.

@@ -70,3 +70,23 @@ class ProviderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             u.dispatch("/models",dict(key="key\nbad",provider="Gemini"))
         remote.assert_not_called()
+
+
+class LifecycleTest(unittest.TestCase):
+    def test_quit_requires_token(self):
+        with u.ThreadingHTTPServer((u.HOST, 0), u.Handler) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for token, expected in [('invalid',403),(u.TOKEN,200)]:
+                    client = HTTPConnection(*server.server_address,timeout=3)
+                    client.request('POST','/quit',b'{}',{'Host':'127.0.0.1:8771',
+                                   'Origin':u.ORIGIN,'X-Session':token})
+                    response=client.getresponse()
+                    self.assertEqual(response.status,expected)
+                    response.read()
+                    client.close()
+                worker.join(timeout=3)
+                self.assertFalse(worker.is_alive())
+            finally:
+                server.shutdown()

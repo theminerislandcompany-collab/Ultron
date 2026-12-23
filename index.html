@@ -42,7 +42,7 @@ select{padding:10px;background:#0d2532;border:1px solid #285062;border-radius:9p
 </article></section>
 <div class="row"><small id="count">TASKS</small><span id="timer" role="status"></span><button id="newtask">＋ Add task</button></div>
 <div id="items"></div>
-<footer><span>ULTRON / 0.2 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span></footer>
+<footer><span>ULTRON / 0.3 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span><button id="quit">Quit Ultron</button></footer>
 </main>
 <dialog id="settings" aria-labelledby="title">
 <div class="row"><h2 id="title">Settings</h2><button id="close">Cancel</button></div>
@@ -75,6 +75,15 @@ const connected=!!token&&!token.startsWith('_'), keys=new Map();
 let prefs={provider:'OpenAI',models:{OpenAI:'',Gemini:'',OpenRouter:'',DeepSeek:'deepseek-flash'},engine:'Browser',voice:'',accent:'#72e7f3'};
 try{Object.assign(prefs,JSON.parse(localStorage.ultronPrefs||'{}'))}catch{}
 let draft, audio, audioUrl, speechJob, generation=0;
+$('#quit').hidden=!connected;
+$('#quit').onclick=async()=>{
+ if(!confirm('Stop Ultron and close all local sessions?'))return;
+ try{
+  await request('/quit',{});
+  stopAudio();keys.clear();
+  document.body.textContent='Ultron stopped. Close this tab. Open Ultron from Start to return.';
+ }catch{line('Could not stop Ultron. Reload the dashboard and try again.')}
+};
 function theme(){
  document.documentElement.style.setProperty('--accent',prefs.accent);
  $('#voice').disabled=prefs.engine==='Browser'?!window.speechSynthesis:!connected;

@@ -1,37 +1,32 @@
-"""Reproduce the x64 setup using Linux x86_64 GCC and GNU ld with i386pep."""
-import subprocess as sp
+"""Build Ultron with NSIS 3.11 and the verified Windows x64 Python runtime."""
+import hashlib
+import os
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-root = Path(__file__).resolve().parents[1]
-out = root / 'Ultron-Setup-x64.exe'
-files = dict(html='index.html',server='ultron.py',launcher='Start.cmd',
-             shortcut='installer/shortcut.cmd',remove_app='installer/remove.cmd')
-libs = dict(kernel32='ExitProcess CreateDirectoryW GetLastError GetFileAttributesW CreateFileW WriteFile CloseHandle DeleteFileW MoveFileExW lstrcatW lstrcpyW lstrlenW',
-            user32='MessageBoxW',shell32='SHGetFolderPathW')
-with TemporaryDirectory() as work:
-    def run(*args):
-        sp.run(args,cwd=work,check=True)
-    with open(Path(work)/'payload.h','w') as header:
-        for name, path in files.items():
-            data=(root/path).read_bytes().replace(b'\r\n',b'\n')
-            if path.endswith('.cmd'):
-                data=data.replace(b'\n',b'\r\n')
-            print('static const unsigned char '+name+'[]={'+','.join(map(str,data))+'};',file=header)
-    for lib, exports in libs.items():
-        # Generate import libraries only. Stub DLLs never ship.
-        (Path(work)/'exports.def').write_text('LIBRARY '+lib+'.dll\nEXPORTS\n'+'\n'.join(exports.split())+'\n')
-        (Path(work)/'stub.c').write_text(''.join('void '+s+'(void){}\n' for s in exports.split()))
-        run('gcc','-fno-ident','-fno-asynchronous-unwind-tables','-c','stub.c')
-        run('ld','-mi386pep','--dll','--no-insert-timestamp','exports.def','stub.o','-o',lib+'.dll','--out-implib',lib+'.a')
-    run('gcc','-mabi=ms','-fshort-wchar','-mno-red-zone','-Os','-fpie','-fno-ident','-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-I.', '-c',root/'installer/setup.c')
-    run('ld','-mi386pep','--no-insert-timestamp','--subsystem','windows','--nxcompat','--dynamicbase','-s','-e','setup','setup.o',*[lib+'.a' for lib in libs],'-o',out)
-    run('gcc','-I.',root/'installer/test_setup.c','-o','check')
-    run('./check')
-    binary=out.read_bytes()
-    for path in files.values():
-        data=(root/path).read_bytes().replace(b'\r\n',b'\n')
-        if path.endswith('.cmd'):
-            data=data.replace(b'\n',b'\r\n')
-        assert data in binary, path
-    print('Installer simulation and embedded payload checks passed')
+root = Path(__file__).resolve().parent
+version = '3.14.11'
+digest = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
+url = f'https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip'
+nsis = os.getenv('MAKENSIS', 'makensis')
+with tempfile.TemporaryDirectory() as directory:
+    archive = os.getenv('ULTRON_RUNTIME_ZIP') or urllib.request.urlretrieve(url, Path(directory)/'runtime.zip')[0]
+    if hashlib.sha256(Path(archive).read_bytes()).hexdigest() != digest:
+        raise ValueError('Python archive SHA-256 mismatch')
+    runtime = Path(directory)/'runtime'
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(runtime)
+    include = root/'runtime-files.nsh'
+    launcher = root/'Ultron.exe'
+    try:
+        include.write_text(''.join('Delete "$INSTDIR\\runtime\\'+p.name+'"\n' for p in sorted(runtime.iterdir())))
+        subprocess.run([nsis,'-V2','Ultron.nsi'], cwd=root,check=True)
+        subprocess.run([nsis,'-V2',f'-DRUNTIME={runtime}','Setup.nsi'],cwd=root,check=True)
+    finally:
+        include.unlink(missing_ok=True)
+        launcher.unlink(missing_ok=True)
+    target = root.parent/'Ultron-Setup-x64.exe'
+    (root.parent/'SHA256SUMS').write_text(hashlib.sha256(target.read_bytes()).hexdigest()+'  '+target.name+'\n')

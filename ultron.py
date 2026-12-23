@@ -127,9 +127,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, PAGE.replace(b"__SESSION__", TOKEN.encode()), "text/html")
 
     def do_POST(self):
-        if not (self.valid() and self.path in ("/ask","/models","/speech","/voices") and
+        if not (self.valid() and self.path in ("/ask","/models","/speech","/voices","/quit") and
                 self.headers.get("Origin") == ORIGIN and self.headers.get("X-Session") == TOKEN):
             return self.reply(403)
+        if self.path == "/quit":
+            self.reply(200,b"Stopped")
+            threading.Thread(target=self.server.shutdown,daemon=True).start()
+            return
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 48000:
