@@ -4,7 +4,7 @@ An original personal assistant prototype with an animated particle sphere, optio
 
 ## Windows x64 installer
 
-[Download Ultron-Setup-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-Setup-x64.exe) · [SHA-256](SHA256SUMS)
+[Download Ultron-0.3-Full-Offline-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-0.3-Full-Offline-x64.exe) · [SHA-256](SHA256SUMS)
 
 ### Install and launch
 
@@ -13,7 +13,7 @@ An original personal assistant prototype with an animated particle sphere, optio
 3. Open **Ultron** from Start. The app runs on 127.0.0.1:8771 and opens your default browser. Edge or Chrome is recommended for dictation. Use **Quit Ultron** at the bottom of the dashboard before installing updates or uninstalling. Closing a browser tab alone leaves the local server running. Reopening Ultron brings the dashboard back.
 4. To uninstall, use Windows Settings → Apps → Installed apps → Ultron → Uninstall. Browser data remains.
 
-The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-Setup-x64.exe` in PowerShell and compare against SHA256SUMS. Installation and local commands work offline. Cloud services need internet access and credentials.
+The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-0.3-Full-Offline-x64.exe` in PowerShell and compare against SHA256SUMS. Installation and local commands work offline. Cloud services need internet access and credentials.
 
 ### Build
 
