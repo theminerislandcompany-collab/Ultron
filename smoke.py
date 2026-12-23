@@ -32,7 +32,20 @@ with u.ThreadingHTTPServer((u.HOST,u.PORT),u.Handler) as server, sync_playwright
     assert page.inner_text("#motion")=="Resume motion"
     send("timer 1 sec")
     page.get_by_text("Timer finished.",exact=True).wait_for()
-    send("hello")
+    send("What do you think of humanity?")
+    assert "umbrella" in page.inner_text("#log")
+    send("Why?")
+    assert "shade" in page.inner_text("#log")
+    page.click("#settingsBtn")
+    assert page.input_value("#persona")=="ultron"
+    page.select_option("#persona","direct")
+    page.click("#save")
+    page.reload()
+    page.click("#settingsBtn")
+    assert page.input_value("#persona")=="direct"
+    page.select_option("#persona","ultron")
+    page.click("#save")
+    send("unrecognized local command")
     assert "Enable AI" in page.inner_text("#log")
     page.click("#cloud")
     send("hello")

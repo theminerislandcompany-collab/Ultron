@@ -107,3 +107,37 @@ class PilotTest(unittest.TestCase):
     def test_routing(self,run):
         self.assertEqual(u.dispatch('/pilot',{'command':'open paint'})[0],b'OK')
         run.assert_called_once_with('open paint')
+
+
+class PersonaTest(unittest.TestCase):
+    @patch.object(u, 'remote')
+    def test_all_providers(self, remote):
+        remote.return_value={'choices':[{'message':{'content':'ok'}}]}
+        for provider in u.BASES:
+            obj=dict(provider=provider, messages=[dict(role='user',content='Who are you?')],
+                     model='demo',key='secret-test')
+            u.dispatch('/ask',obj)
+            system=remote.call_args.args[2]['messages'][0]
+            self.assertEqual(system['role'],'system')
+            self.assertIn('Age of Ultron',system['content'])
+            self.assertNotIn('secret-test',system['content'])
+            u.dispatch('/ask',dict(obj,persona='direct',spoken=True))
+            direct=remote.call_args.args[2]['messages'][0]['content']
+            self.assertNotIn('Age of Ultron',direct)
+            self.assertIn('spoken aloud',direct)
+            self.assertIn('cannot inspect',direct)
+
+    @patch.object(u,'remote')
+    def test_persona_validation(self,remote):
+        for mode,spoken in [('unrecognized',False),('direct','yes')]:
+            with self.assertRaises(ValueError):
+                u.ask([],mode=mode,spoken=spoken)
+        remote.assert_not_called()
+
+    @patch.object(u,'remote',return_value=b'audio')
+    def test_speech_delivery(self,remote):
+        obj=dict(voice='custom',text='Hello',key='demo')
+        u.dispatch('/speech',obj)
+        self.assertLess(remote.call_args.args[2]['voice_settings']['speed'],1)
+        u.dispatch('/speech',dict(obj,persona='direct'))
+        self.assertNotIn('voice_settings',remote.call_args.args[2])

@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as directory:
         include.unlink(missing_ok=True)
         launcher.unlink(missing_ok=True)
     target = root.parent/'Ultron-Setup-x64.exe'
-    full = root.parent/'Ultron-0.4-Full-Offline-x64.exe'
+    full = root.parent/'Ultron-0.5-Full-Offline-x64.exe'
     full.write_bytes(target.read_bytes())
     checksum = hashlib.sha256(target.read_bytes()).hexdigest()
     (root.parent/'SHA256SUMS').write_text(''.join(f'{checksum}  {f.name}\n' for f in (target,full)))

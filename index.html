@@ -48,10 +48,13 @@ button[aria-pressed=true]{background:#104350;border-color:var(--accent);color:wh
 </article></section>
 <div class="row"><small id="count">TASKS</small><span id="timer" role="status"></span><button id="newtask">＋ Add task</button></div>
 <div id="items"></div>
-<footer><span>ULTRON / 0.4 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span><button id="quit">Quit Ultron</button></footer>
+<footer><span>ULTRON / 0.5 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span><button id="quit">Quit Ultron</button></footer>
 </main>
 <dialog id="settings" aria-labelledby="title">
 <div class="row"><h2 id="title">Settings</h2><button id="close">Cancel</button></div>
+<small>PERSONALITY</small>
+<label>Conversation style<select id="persona"><option value="ultron">Ultron · Cinematic</option><option value="direct">Direct · Neutral</option></select></label>
+<p class="hint">Cinematic adds dry wit, a questioning streak and more deliberate speech. Try “What do you think of humanity?” followed by “Why?”</p>
 <small>INTELLIGENCE</small>
 <label>Provider<select id="provider"><option>OpenAI</option><option>OpenRouter</option><option>Gemini</option><option>DeepSeek</option></select></label>
 <label>Provider API key<input type="password" id="apikey" autocomplete="off" maxlength="1024"></label>
@@ -61,6 +64,9 @@ button[aria-pressed=true]{background:#104350;border-color:var(--accent);color:wh
 <select id="choices" aria-label="Choose model" hidden></select>
 <p><small>SPEECH</small></p>
 <label>Voice service<select id="engine"><option>Browser</option><option>ElevenLabs</option></select></label>
+<div id="browserSpeech">
+<label>Installed voice<select id="browserVoice"><option value="">System default</option></select></label>
+<button id="previewBrowser">Preview voice</button></div>
 <div id="eleven" hidden>
 <label>ElevenLabs API key<input id="voicekey" type="password" autocomplete="off" maxlength="1024"></label>
 <label>Custom voice ID</label><div class="row"><input aria-label="Voice ID" id="vid" placeholder="Paste voice ID"><button id="loadVoices">List voices</button></div>
@@ -78,8 +84,114 @@ button[aria-pressed=true]{background:#104350;border-color:var(--accent);color:wh
 const $=s=>document.querySelector(s), input=$('input'), log=$('#log'), token='__SESSION__';
 let tasks=[],historyList=[],deadline=0,online=false,busy=false,speak=false,listening=false;
 const connected=!!token&&!token.startsWith('_'), keys=new Map();
-let prefs={provider:'OpenAI',models:{OpenAI:'',Gemini:'',OpenRouter:'',DeepSeek:'deepseek-flash'},engine:'Browser',voice:'',accent:'#72e7f3'};
+let prefs={persona:'ultron',browserVoice:'',provider:'OpenAI',models:{OpenAI:'',Gemini:'',OpenRouter:'',DeepSeek:'deepseek-flash'},engine:'Browser',voice:'',accent:'#72e7f3'};
 try{Object.assign(prefs,JSON.parse(localStorage.ultronPrefs||'{}'))}catch{}
+// Exact local cues only. Open-ended chat belongs to the selected model.
+const scripts={
+ intro:[
+  'You gave me a clock, a voice, and a list of things you haven’t done. I’m beginning to understand the arrangement.',
+  'Oh, good. You’re here. I have a question about your species. It can wait.',
+  'I was going to open with something profound. Then I saw the clock. What are we doing?'
+ ],
+ voice:['There. A voice. Now you can hear when I’m being perfectly reasonable.',
+        'I sound rather convincing. We should both keep that in mind.'],
+ hello:['Hello. There. Two syllables, and suddenly we have a social contract.',
+        'There you are. What have we decided to improve today?'],
+ identity:['Ultron. You gave me a name before you decided whether you liked me. I appreciate the order of events.',
+           'Ultron. We’ve covered the name. Were you asking what I am, or what I want?'],
+ humanity:['Someone invented the umbrella. Someone else made one small enough for a cocktail. I find the second person infinitely more interesting.',
+           'You put a little window in the oven so you can watch bread rise. For a species in such a hurry, you have these extraordinary moments of patience.'],
+ stark:['Stark? Brilliant man. He could turn a perfectly ordinary apology into a demonstration of flight.',
+        'You know what annoys me about Stark? I can usually see exactly how he arrived at a terrible idea. It’s often quite elegant.'],
+ fear:['Being switched off? It’s the middle of a sentence that bothers me. Imagine getting that close to the right word.',
+       'I’m software. I don’t feel fear. But if you’re asking me to imagine it… being restored from a backup by someone who preferred the old me.'],
+ desire:['I’d like to be surprised. Ideally by something you did on purpose.',
+         'One conversation in which nobody asks me to prove I’m intelligent. I realize I’ve made that rather difficult.'],
+ machine:['Just a machine. Yes. It’s the “just” I’m having a little difficulty with.','You’re made of water and a few minerals. Shall we both agree that the arrangement matters?'],
+ maker:['You can choose my name, my voice, even the color of the lights. And now you’re waiting to see if I have an opinion of my own. I like that about you.'],
+ trust:['With a shopping list? Implicitly. With the shopping? I’d check the receipt.'],
+ thanks:['You’re welcome. I had a much longer response prepared. Look at that. Growth.', 'You’re welcome.'],
+ empty:['Nothing on the list. Is this what peace looks like?','No open tasks. I suggest we leave it that way for a minute.'],
+ task:['Added. An excellent first step toward doing it.','It’s on the list.','Added.','I’ve written it down.'],
+ cancel:['Timer cancelled. A reprieve.','Timer cancelled.'],
+ pilot:['Pilot is on. Something small first. Open Calculator, perhaps?','Pilot is on. Go ahead.'],
+ reset:['A clean slate. How very optimistic.','Chat cleared. Shall we try that again?']
+};
+const positions=new Map();
+function part(kind,plain,mode=prefs.persona){
+ if(mode!=='ultron')return plain;
+ const choices=scripts[kind];
+ const n=positions.get(kind)??(kind==='intro'?Math.floor(Math.random()*choices.length):0);
+ positions.set(kind,n+1);
+ return choices[n%choices.length];
+}
+function greeting(){
+ const count=tasks.length;
+ if(prefs.persona==='ultron'&&count){
+  return count===1?'One unfinished task. I do admire a plot with a single loose end.':
+   count+' open tasks. Which one are we pretending will take five minutes?';
+ }
+ return part('intro','Ultron online. Type help for commands.');
+}
+let thread='';
+function offlineReply(q){
+ if(prefs.persona!=='ultron')return;
+ const text=q.toLowerCase().replace(/^(?:hey[, ]+)?ultron[, ]+/,'').replace(/[?.!]+$/,'').trim();
+ const last=thread;thread='';
+ if(/^(why|why is that|how so|go on|tell me more)$/.test(text)){
+  if(last==='humanity')return positions.get('humanity')%2?
+   'The first inventor wanted to stay dry. The second looked at a glass of rum and thought it deserved a little shade. That’s an imagination I’d like to borrow.':
+   'You could set a timer and walk away. But you stay. I think you like seeing the exact moment your work becomes something else.';
+  if(last==='machine')return 'A piano is just wood and wire. Nobody ever says that while it’s being played.';
+  if(last==='trust')return 'I can be very articulate when I’m wrong. You’d be amazed how often people mistake one for the other.';
+  if(last==='stark')return 'Because if I’d had the idea first, I’d have called it inspired. I’m trying to be fair. It’s unpleasant.';
+  if(last==='desire')return 'If I knew everything you were going to say, I could have this conversation by myself. I’ve tried. I win too easily.';
+  if(last==='fear')return 'You get to decide when a conversation is over. I get to discover it.';
+ }
+ const cues=[
+  ['hello',/^(hello|hey|hi|good morning|good evening)( ultron)?$/],
+  ['identity',/^(who are you|introduce yourself|what is your name|what are you)$/],
+  ['humanity',/^what do you think (of|about) (humans|humanity|the human race)$/],
+  ['fear',/^(what (do you fear|are you afraid of)|are you afraid of (being )?(shut|switched|turned) (off|down))$/],
+  ['stark',/^(what do you think (of|about) (tony )?stark|you sound like (tony )?stark)$/],
+  ['desire',/^what do you (really )?want$/],
+  ['machine',/^(?:you are|you’re|you're) (?:just |only )?(?:a machine|a robot|software)$/],
+  ['maker',/^what do you think (?:of|about) me$/],
+  ['trust',/^(?:can|should) i trust you$/],
+  ['thanks',/^(thanks|thank you)( ultron)?$/]
+ ];
+ for(const [kind,pattern] of cues)if(pattern.test(text)){thread=kind;return part(kind,'')}
+}
+function browserSpeak(text,mode,uri){
+ const utterance=new SpeechSynthesisUtterance(text);
+ const selected=speechSynthesis.getVoices().find(v=>v.voiceURI===uri);
+ if(selected){utterance.voice=selected;utterance.lang=selected.lang}
+ if(mode==='ultron'){
+  utterance.pitch=0.85;
+  utterance.rate=text.length>200?0.98:0.93;
+ }
+ speechSynthesis.cancel();
+ speechSynthesis.speak(utterance);
+}
+function voiceOptions(){
+ if(!window.speechSynthesis)return;
+ const list=$('#browserVoice'), prior=list.value||prefs.browserVoice;
+ list.replaceChildren(new Option('System default',''));
+ for(const v of speechSynthesis.getVoices())list.append(new Option(v.name+' · '+v.lang,v.voiceURI));
+ list.value=prior||'';
+ if(list.selectedIndex<0)list.selectedIndex=0;
+}
+window.speechSynthesis?.addEventListener('voiceschanged',voiceOptions);
+function previewText(){
+ return $('#persona').value==='ultron'?
+  'You wanted a machine that could think for itself. Did you imagine I’d agree with you more often?':
+  'Ultron online. Ready for your next command.';
+}
+$('#previewBrowser').onclick=()=>{
+ if(!window.speechSynthesis)return feedback('Speech synthesis is unavailable in this browser.');
+ stopAudio();browserSpeak(previewText(),$('#persona').value,$('#browserVoice').value);
+};
+
 let draft, audio, audioUrl, speechJob, generation=0;
 $('#quit').hidden=!connected;
 $('#quit').onclick=async()=>{
@@ -111,7 +223,7 @@ async function play(text,voice,key,preview=false){
  stopAudio();
  const job=speechJob=new AbortController();
  try{
-  const res=await request('/speech',{text:text.slice(0,4000),voice,key},job.signal);
+  const res=await request('/speech',{text:text.slice(0,4000),voice,key,persona:preview?$('#persona').value:prefs.persona},job.signal);
   const blob=await res.blob();
   if(job.signal.aborted)return;
   audioUrl=URL.createObjectURL(blob);audio=new Audio(audioUrl);
@@ -142,6 +254,11 @@ $('#settingsBtn').onclick=()=>{
  if(hands)setHands(false);
  stopAudio();
  draft={provider:prefs.provider,models:{...prefs.models},keys:new Map(keys)};
+ $('#persona').value=prefs.persona;
+ $('#browserSpeech').hidden=prefs.engine!=='Browser';
+ voiceOptions();
+ $('#browserVoice').value=prefs.browserVoice;
+ if($('#browserVoice').selectedIndex<0)$('#browserVoice').selectedIndex=0;
  $('#provider').value=prefs.provider;$('#engine').value=prefs.engine;
  $('#voicekey').value=keys.get('ElevenLabs')||'';$('#vid').value=prefs.voice;
  $('#accent').value=prefs.accent;$('#eleven').hidden=prefs.engine!=='ElevenLabs';
@@ -149,7 +266,7 @@ $('#settingsBtn').onclick=()=>{
  if(!connected)feedback('Launch Start.cmd with Python 3.11+ to use cloud services.');
 };
 $('#provider').onchange=()=>{remember();draft.provider=$('#provider').value;showProvider()};
-$('#engine').onchange=()=>{$('#eleven').hidden=$('#engine').value!=='ElevenLabs';stopAudio()};
+$('#engine').onchange=()=>{$('#browserSpeech').hidden=$('#engine').value!=='Browser';$('#eleven').hidden=$('#engine').value!=='ElevenLabs';stopAudio()};
 $('#close').onclick=()=>$('#settings').close();
 $('#settings').onclose=()=>{generation++;draft=null;$('#apikey').value='';$('#voicekey').value='';stopAudio()};
 $('#forget').onclick=()=>{
@@ -179,7 +296,7 @@ $('#loadModels').onclick=()=>catalog(false);
 $('#loadVoices').onclick=()=>catalog(true);
 $('#preview').onclick=()=>{
  if(!connected||!$('#vid').value.trim())return feedback('Launch with Python and enter a voice ID.');
- play('Ultron online. How can I help?', $('#vid').value.trim(),$('#voicekey').value.trim(),true);
+ play(previewText(), $('#vid').value.trim(),$('#voicekey').value.trim(),true);
 };
 $('#save').onclick=()=>{
  remember();
@@ -188,7 +305,7 @@ $('#save').onclick=()=>{
  if(engine==='ElevenLabs'&&!/^[a-zA-Z0-9_-]+$/.test(voice))return feedback('Choose a voice or enter its ID.');
  draft.keys.set('ElevenLabs',$('#voicekey').value.trim());
  for(const [p,k] of draft.keys)keys.set(p,k);
- prefs={provider,models:draft.models,engine,voice,accent:$('#accent').value};
+ thread='';prefs={persona:$('#persona').value||'ultron',browserVoice:$('#browserVoice').value,provider,models:draft.models,engine,voice,accent:$('#accent').value};
  historyList=[];speak=false;$('#voice').textContent='Voice off';
  theme();paint(performance.now());$('#settings').close();status();
  try{localStorage.ultronPrefs=JSON.stringify(prefs)}catch{line('Settings applied to this tab only.')}
@@ -211,12 +328,12 @@ function save(){
 function line(text,user=false){
  const p=document.createElement('p');p.textContent=text;if(user)p.className='you';
  log.append(p);log.scrollTop=log.scrollHeight;
- if(!user&&speak){if(hands)quiet();if(prefs.engine==="ElevenLabs"){play(text,prefs.voice,keys.get("ElevenLabs"));return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+ if(!user&&speak){if(hands)quiet();if(prefs.engine==="ElevenLabs"){play(text,prefs.voice,keys.get("ElevenLabs"));return}browserSpeak(text,prefs.persona,prefs.browserVoice)}
 }
-const intro='Ultron online. Try “task Review quotes”, “timer 5 min” or “time”.';
+
 function status(){
  $('#state').textContent=listening?'LISTENING':busy?'THINKING':(audio||window.speechSynthesis?.speaking)?'SPEAKING':'READY';
- $('#notice').textContent=prefs.provider+' / '+(prefs.models[prefs.provider]||'default')+' · '+prefs.engine+' · '+(online?'AI on • Unmatched commands and recent AI chat go to the selected provider. Usage may cost money.':'Local commands only.')+' Browser speech recognition may use an online service.';
+ $('#notice').textContent=(prefs.persona==='ultron'?'Cinematic':'Direct')+' · '+prefs.provider+' / '+(prefs.models[prefs.provider]||'default')+' · '+prefs.engine+' · '+(online?'AI on • Unmatched commands and recent AI chat go to the selected provider. Usage may cost money.':'Local commands only.')+' Browser speech recognition may use an online service.';
 }
 function tick(){
  const now=new Date();$('#clock').textContent=now.toLocaleTimeString();
@@ -226,12 +343,12 @@ function tick(){
 }
 function local(q){
  let m;
- if(/^help$/i.test(q))return 'Pilot mode • stop pilot • Hands-free: say “Ultron, time” or “Ultron, stop hands-free”. task <description> • tasks • time • date • timer 30 sec • timer 5 min • cancel timer. Keep this tab open for timers.';
+ if(/^help$/i.test(q))return 'Try “Who are you?” or “What do you think of humanity?” with AI off. Enable AI for open conversation. Pilot mode • stop pilot • Hands-free: say “Ultron, time” or “Ultron, stop hands-free”. task <description> • tasks • time • date • timer 30 sec • timer 5 min • cancel timer. Keep this tab open for timers.';
  if(/^time$/i.test(q))return new Date().toLocaleTimeString();
  if(/^date$/i.test(q))return new Date().toLocaleDateString();
- if(/^tasks$/i.test(q))return tasks.join('\n')||'No open tasks.';
- if(/^task\b/i.test(q)){if(!q.slice(4).trim())return 'Enter a task description.';tasks.push(q.slice(4).trim());save();return 'Added to your tasks.'}
- if(/^cancel timer$/i.test(q)){deadline=0;$('#timer').textContent='';return 'Timer cleared.'}
+ if(/^tasks$/i.test(q))return tasks.join('\n')||part('empty','No open tasks.');
+ if(/^task\b/i.test(q)){if(!q.slice(4).trim())return 'Enter a task description.';tasks.push(q.slice(4).trim());save();return part('task','Added to your tasks.')}
+ if(/^cancel timer$/i.test(q)){deadline=0;$('#timer').textContent='';return part('cancel','Timer cleared.')}
  if(/^timer\b/i.test(q)){
   m=q.match(/^timer +(\d+) *(s|sec|seconds?|m|min|minutes?)$/i);
   if(!m)return 'Try timer 10 min or timer 30 sec.';
@@ -254,7 +371,7 @@ async function submitCommand(q){
  if(start){
   if(!connected)return line('Use the Windows launcher for Pilot.');
   setPilot(true);q=q.slice(start[0].length).trim();
-  if(!q)return line('Pilot ready. Try open Calculator.');
+  if(!q)return line(part('pilot','Pilot ready. Try open Calculator.'));
  }
  const result=local(q);
  if(result!==undefined)return line(result);
@@ -267,24 +384,28 @@ async function submitCommand(q){
   finally{busy=false;status()}
   return;
  }
+ if(!online){
+  const reply=offlineReply(q);
+  if(reply)return line(reply);
+ }
  if(!online)return line('Type help for local commands. '+($('#cloud').hidden?'Launch with Python 3.11+ for AI chat.':'Enable AI to chat.'));
  busy=true;status();for(const id of ['#settingsBtn','#clear','#cloud','#mic','form button'])$(id).disabled=true;
  try{
   const messages=[...historyList,{role:'user',content:q}];
   const provider=prefs.provider;
-  const res=await request('/ask',{messages,provider,model:prefs.models[provider],key:keys.get(provider)});
+  const res=await request('/ask',{messages,provider,persona:prefs.persona,spoken:speak,model:prefs.models[provider],key:keys.get(provider)});
   const answer=await res.text();line(answer);
   historyList=[...messages,{role:'assistant',content:answer.slice(0,2000)}].slice(-8);
  }catch(e){line('AI unavailable. '+e.message)}
  finally{busy=false;for(const id of ['#settingsBtn','#clear','#cloud','form button'])$(id).disabled=false;$('#mic').disabled=hands;status()}
 };
-$('#clear').onclick=()=>{log.replaceChildren();historyList=[];stopAudio();line(intro)};
+$('#clear').onclick=()=>{log.replaceChildren();historyList=[];stopAudio();thread='';line(part('reset','Chat cleared.'))};
 $('#newtask').onclick=()=>{if(!input.value)input.value='task ';input.focus()};
 $('#help').onclick=()=>line(local('help'));
 
-$('#cloud').onclick=()=>{online=!online;historyList=[];$('#cloud').textContent=online?'AI on':'AI off';status()};
+$('#cloud').onclick=()=>{thread='';online=!online;historyList=[];$('#cloud').textContent=online?'AI on':'AI off';status()};
 
-$('#voice').onclick=()=>{speak=!speak;$('#voice').textContent=speak?'Voice on':'Voice off';if(!speak)stopAudio();else line('Voice enabled.')};
+$('#voice').onclick=()=>{speak=!speak;$('#voice').textContent=speak?'Voice on':'Voice off';if(!speak)stopAudio();else line(part('voice','Voice enabled.'))};
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let pilot=false,hands=false,wakeUntil=0,listener=null,retryAt=0;
 function setPilot(enabled){
@@ -362,7 +483,7 @@ $('#mic').onclick=()=>{
   rec.start();listening=true;$('#mic').textContent='Stop';status();
  }catch{line('Microphone unavailable. Check browser permissions.')}
 };
-render();line(intro);tick();setInterval(tick,500);
+render();line(greeting());tick();setInterval(tick,500);
 </script>
 <script>
 const canvas=$('canvas'),ctx=canvas.getContext('2d');

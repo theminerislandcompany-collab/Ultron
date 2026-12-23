@@ -9,13 +9,13 @@ OutFile "..\Ultron-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Ultron"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.4.0.0"
+VIProductVersion "0.5.0.0"
 VIAddVersionKey "ProductName" "Ultron"
 VIAddVersionKey "FileDescription" "Ultron Windows x64 offline setup"
-VIAddVersionKey "FileVersion" "0.4.0"
+VIAddVersionKey "FileVersion" "0.5.0"
 VIAddVersionKey "LegalCopyright" "Ultron contributors"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Install Ultron 0.4"
+!define MUI_WELCOMEPAGE_TITLE "Install Ultron 0.5"
 !define MUI_WELCOMEPAGE_TEXT "This installs Ultron and its private Python runtime for your Windows account. No separate Python installation is needed.$\r$\n$\r$\nUltron opens in your default browser. Internet access is optional for local tasks and required for online AI services.$\r$\n$\r$\nClose previous versions before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -58,7 +58,7 @@ Section "Ultron and offline runtime (required)"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  CreateShortcut "$SMPROGRAMS\Ultron.lnk" "$INSTDIR\Ultron.exe" "" "$INSTDIR\Ultron.ico" 0
  WriteRegStr HKCU "${REGKEY}" "DisplayName" "Ultron"
- WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.4.0"
+ WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.5.0"
  WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Ultron.exe"
  WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

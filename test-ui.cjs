@@ -41,6 +41,7 @@ function build(){
  let sent;
  env.fetch=async(url,opt)=>{sent=JSON.parse(opt.body);return {ok:true,text:async()=>'ok'}};
  await send('new context');
+ assert.equal(sent.persona,'ultron');assert.equal(sent.spoken,false);
  assert.equal(sent.provider,'Gemini');assert.equal(sent.key,'gemini-fake');
  assert.equal(sent.model,'flash');assert.equal(sent.messages.length,1);
  find('#settingsBtn').onclick();
