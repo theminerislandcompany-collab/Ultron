@@ -90,3 +90,20 @@ class LifecycleTest(unittest.TestCase):
                 self.assertFalse(worker.is_alive())
             finally:
                 server.shutdown()
+
+
+class PilotTest(unittest.TestCase):
+    def test_plan(self):
+        self.assertEqual(u.pilot_plan("Open Calculator and add 12 and 30."), ("calculate","12+30","42"))
+        self.assertEqual(u.pilot_plan("Now multiply 7 by 8")[2],"56")
+        self.assertEqual(u.pilot_plan("divide 1 by 0")[0],"error")
+        self.assertEqual(u.pilot_plan("launch Notepad"),("app","notepad"))
+        self.assertEqual(u.pilot_plan("search youtube for test & 2")[1],
+                         "https://www.youtube.com/results?search_query=test+%26+2")
+        self.assertIsNone(u.pilot_plan("open notepad && calc"))
+        self.assertIsNone(u.pilot_plan("run arbitrary command"))
+
+    @patch.object(u,'run_pilot',return_value='OK')
+    def test_routing(self,run):
+        self.assertEqual(u.dispatch('/pilot',{'command':'open paint'})[0],b'OK')
+        run.assert_called_once_with('open paint')

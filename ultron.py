@@ -19,6 +19,86 @@ BUSY = threading.BoundedSemaphore(1)
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
+# Pilot only interprets explicit commands. Never execute model output.
+import subprocess
+import urllib.parse
+from decimal import Decimal, localcontext
+
+APPS = {"calculator":"calc.exe", "paint":"mspaint.exe", "notepad":"notepad.exe",
+        "task manager":"Taskmgr.exe", "file explorer":"explorer.exe"}
+SITES = {"youtube":"https://www.youtube.com/", "google":"https://www.google.com/",
+         "github":"https://github.com/"}
+
+
+def pilot_plan(text):
+    if not isinstance(text, str) or len(text)>500:
+        return None
+    q = re.sub(r"^(?:now |please )+", "", text.strip().lower()).rstrip(".!?")
+    if q.startswith(("open ", "launch ", "start ")):
+        name=q.split(" ",1)[1]
+        if name in APPS:
+            return ("app", name)
+        if name in SITES:
+            return ("url", SITES[name])
+    search=re.fullmatch(r"(?:search |open )(youtube|google)(?: and search)? for (.+)",q)
+    if search:
+        site,terms=search.groups()
+        suffix="results?search_query=" if site=="youtube" else "search?q="
+        return ("url", SITES[site]+suffix+urllib.parse.quote_plus(terms))
+    q=re.sub(r"^(?:open calculator(?: and|,)? |calculate )", "", q)
+    number=r"(\d{1,10}(?:\.\d{1,6})?)"
+    match=re.fullmatch(r"(add|multiply|divide|subtract) "+number+r" (?:and|by|from|to) "+number,q)
+    if match:
+        op,a,b=match.groups()
+        if " from " in q:
+            a,b=b,a
+        op={"add":"+","multiply":"*","divide":"/","subtract":"-"}[op]
+    else:
+        match=re.fullmatch(number+r" *(plus|minus|times|divided by|[+*/x-]) *"+number,q)
+        if not match:
+            return None
+        a,op,b=match.groups()
+        op={"plus":"+","minus":"-","times":"*","x":"*","divided by":"/"}.get(op,op)
+    if op=="/" and Decimal(b)==0:
+        return ("error","Cannot divide by zero.")
+    with localcontext() as ctx:
+        ctx.prec=32
+        x,y=Decimal(a),Decimal(b)
+        answer={"+":x.__add__,"-":x.__sub__,"*":x.__mul__,"/":x.__truediv__}[op](y)
+    return ("calculate",a+op+b,format(answer.normalize(),"f"))
+
+
+def run_pilot(text):
+    plan=pilot_plan(text)
+    if not plan:
+        return "Unsupported Pilot command. Try open Notepad, add 12 and 30, or search YouTube for jazz."
+    if plan[0]=="error":
+        return plan[1]
+    if os.name!="nt" or os.getenv("ULTRON_DISABLE_DESKTOP_CONTROL"):
+        return "Pilot requires Windows with desktop control enabled."
+    root=Path(os.environ["SystemRoot"])
+    system=root/"System32"
+    if plan[0]=="url":
+        os.startfile(plan[1])
+        return "Opened "+plan[1].split("/")[2]+"."
+    if plan[0]=="app":
+        exe=APPS[plan[1]]
+        subprocess.Popen([str((root if exe=="explorer.exe" else system)/exe)])
+        return "Launched "+plan[1]+"."
+    # Target Calculator buttons through accessibility APIs, never the foreground keyboard.
+    script=Path(__file__).with_name("calculator.ps1").read_text(encoding="utf-8")
+    try:
+        proc=subprocess.run([str(system/"WindowsPowerShell/v1.0/powershell.exe"),
+            "-NoProfile","-NonInteractive","-Command",script],
+            env={**os.environ,"ULTRON_MATH":plan[1]},creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=15,capture_output=True)
+        if proc.returncode==0:
+            return plan[1]+" = "+plan[2]+" in Calculator."
+    except (OSError,subprocess.TimeoutExpired):
+        pass
+    return plan[1]+" = "+plan[2]+". Calculator control unavailable. Try Standard mode."
+
+
 BASES = {"OpenAI": "https://api.openai.com/v1",
          "Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
          "DeepSeek": "https://api.deepseek.com",
@@ -69,6 +149,8 @@ def credentials(provider, supplied):
 
 
 def dispatch(path, obj):
+    if path=="/pilot" and isinstance(obj,dict):
+        return run_pilot(obj.get("command")).encode(), "text/plain"
     if isinstance(obj, list):
         obj = dict(messages=obj)
     if not isinstance(obj, dict):
@@ -127,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, PAGE.replace(b"__SESSION__", TOKEN.encode()), "text/html")
 
     def do_POST(self):
-        if not (self.valid() and self.path in ("/ask","/models","/speech","/voices","/quit") and
+        if not (self.valid() and self.path in ("/ask","/models","/speech","/voices","/quit","/pilot") and
                 self.headers.get("Origin") == ORIGIN and self.headers.get("X-Session") == TOKEN):
             return self.reply(403)
         if self.path == "/quit":

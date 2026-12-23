@@ -29,6 +29,9 @@ select{padding:10px;background:#0d2532;border:1px solid #285062;border-radius:9p
 #save,form button{background:var(--accent);color:#04101a;text-shadow:0 0 3px white}
 #state,time,b:before,#settingsBtn{color:color-mix(in srgb,var(--accent),white 30%)}
 @media(max-width:420px){time{display:none}}
+.modes{margin-bottom:10px}.modes button{flex:1;font-weight:600;padding:12px}
+button[aria-pressed=true]{background:#104350;border-color:var(--accent);color:white}
+#wake,#pilotInfo{font-size:13px;color:#aeddee;line-height:1.5}
 </style>
 <main>
 <header><b>ULTRON</b><time id="clock"></time><button id="motion">Pause motion</button></header>
@@ -37,12 +40,15 @@ select{padding:10px;background:#0d2532;border:1px solid #285062;border-radius:9p
 <div class="row"><small>COMMAND DESK</small><button id="clear">Clear chat</button></div>
 <div id="log" role="log"></div>
 <form><input aria-label="Command" maxlength="2000" placeholder="Type a command…" required autocomplete="off"><button>Send ↗</button></form>
+<nav class="modes"><button id="pilot" aria-pressed="false">Pilot off</button><button id="hands" aria-pressed="false">Hands-free off</button></nav>
+<p id="wake" hidden role="status"></p>
+<p id="pilotInfo" hidden>Local Pilot • Try “open Notepad”, “add 12 and 30” or “search YouTube for jazz”. Calculations clear the current Calculator entry. Use “stop pilot” to return to chat.</p>
 <nav><button id="settingsBtn">Settings</button><button id="mic">◉ Talk</button><button id="voice">Voice off</button><button id="cloud" hidden>AI off</button><button id="help">Commands</button></nav>
 <div id="notice"></div>
 </article></section>
 <div class="row"><small id="count">TASKS</small><span id="timer" role="status"></span><button id="newtask">＋ Add task</button></div>
 <div id="items"></div>
-<footer><span>ULTRON / 0.3 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span><button id="quit">Quit Ultron</button></footer>
+<footer><span>ULTRON / 0.4 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span><button id="quit">Quit Ultron</button></footer>
 </main>
 <dialog id="settings" aria-labelledby="title">
 <div class="row"><h2 id="title">Settings</h2><button id="close">Cancel</button></div>
@@ -79,7 +85,7 @@ $('#quit').hidden=!connected;
 $('#quit').onclick=async()=>{
  if(!confirm('Stop Ultron and close all local sessions?'))return;
  try{
-  await request('/quit',{});
+  setHands(false);setPilot(false);await request('/quit',{});
   stopAudio();keys.clear();
   document.body.textContent='Ultron stopped. Close this tab. Open Ultron from Start to return.';
  }catch{line('Could not stop Ultron. Reload the dashboard and try again.')}
@@ -133,6 +139,7 @@ function remember(){
  draft.keys.set(draft.provider,$('#apikey').value.trim());
 }
 $('#settingsBtn').onclick=()=>{
+ if(hands)setHands(false);
  stopAudio();
  draft={provider:prefs.provider,models:{...prefs.models},keys:new Map(keys)};
  $('#provider').value=prefs.provider;$('#engine').value=prefs.engine;
@@ -204,12 +211,12 @@ function save(){
 function line(text,user=false){
  const p=document.createElement('p');p.textContent=text;if(user)p.className='you';
  log.append(p);log.scrollTop=log.scrollHeight;
- if(!user&&speak){if(prefs.engine==="ElevenLabs"){play(text,prefs.voice,keys.get("ElevenLabs"));return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+ if(!user&&speak){if(hands)quiet();if(prefs.engine==="ElevenLabs"){play(text,prefs.voice,keys.get("ElevenLabs"));return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
 }
 const intro='Ultron online. Try “task Review quotes”, “timer 5 min” or “time”.';
 function status(){
  $('#state').textContent=listening?'LISTENING':busy?'THINKING':(audio||window.speechSynthesis?.speaking)?'SPEAKING':'READY';
- $('#notice').textContent=prefs.provider+' / '+(prefs.models[prefs.provider]||'default')+' · '+prefs.engine+' · '+(online?'AI on • Unmatched commands and recent AI chat go to the selected provider. Usage may cost money.':'Local commands only.')+' Browser dictation may use an online service. Review before sending.';
+ $('#notice').textContent=prefs.provider+' / '+(prefs.models[prefs.provider]||'default')+' · '+prefs.engine+' · '+(online?'AI on • Unmatched commands and recent AI chat go to the selected provider. Usage may cost money.':'Local commands only.')+' Browser speech recognition may use an online service.';
 }
 function tick(){
  const now=new Date();$('#clock').textContent=now.toLocaleTimeString();
@@ -219,7 +226,7 @@ function tick(){
 }
 function local(q){
  let m;
- if(/^help$/i.test(q))return 'task <description> • tasks • time • date • timer 30 sec • timer 5 min • cancel timer. Keep this tab open for timers.';
+ if(/^help$/i.test(q))return 'Pilot mode • stop pilot • Hands-free: say “Ultron, time” or “Ultron, stop hands-free”. task <description> • tasks • time • date • timer 30 sec • timer 5 min • cancel timer. Keep this tab open for timers.';
  if(/^time$/i.test(q))return new Date().toLocaleTimeString();
  if(/^date$/i.test(q))return new Date().toLocaleDateString();
  if(/^tasks$/i.test(q))return tasks.join('\n')||'No open tasks.';
@@ -236,8 +243,30 @@ function local(q){
 }
 $('form').onsubmit=async e=>{
  e.preventDefault();const q=input.value.trim();if(!q||busy||listening)return;
- input.value='';line(q,true);const result=local(q);
+ input.value='';return submitCommand(q);
+};
+async function submitCommand(q){
+ if(busy)return;
+ line(q,true);
+ if(/^(?:stop|disable|turn off) hands[ -]?free(?: mode)?$/i.test(q)){setHands(false);return line('Hands-free off.')}
+ if(/^(?:stop|exit|disable|turn off) pilot(?: mode)?$/i.test(q)){setPilot(false);return line('Pilot off.')}
+ const start=q.match(/^(?:enable |enter |turn on )?pilot mode\b[.,: -]*/i);
+ if(start){
+  if(!connected)return line('Use the Windows launcher for Pilot.');
+  setPilot(true);q=q.slice(start[0].length).trim();
+  if(!q)return line('Pilot ready. Try open Calculator.');
+ }
+ const result=local(q);
  if(result!==undefined)return line(result);
+ if(pilot){
+  quiet();busy=true;status();
+  try{
+   const response=await request('/pilot',{command:q});
+   line(await response.text());
+  }catch{line('Pilot could not complete that action. Check that the Windows launcher is running.')}
+  finally{busy=false;status()}
+  return;
+ }
  if(!online)return line('Type help for local commands. '+($('#cloud').hidden?'Launch with Python 3.11+ for AI chat.':'Enable AI to chat.'));
  busy=true;status();for(const id of ['#settingsBtn','#clear','#cloud','#mic','form button'])$(id).disabled=true;
  try{
@@ -247,7 +276,7 @@ $('form').onsubmit=async e=>{
   const answer=await res.text();line(answer);
   historyList=[...messages,{role:'assistant',content:answer.slice(0,2000)}].slice(-8);
  }catch(e){line('AI unavailable. '+e.message)}
- finally{busy=false;for(const id of ['#settingsBtn','#clear','#cloud','#mic','form button'])$(id).disabled=false;status()}
+ finally{busy=false;for(const id of ['#settingsBtn','#clear','#cloud','form button'])$(id).disabled=false;$('#mic').disabled=hands;status()}
 };
 $('#clear').onclick=()=>{log.replaceChildren();historyList=[];stopAudio();line(intro)};
 $('#newtask').onclick=()=>{if(!input.value)input.value='task ';input.focus()};
@@ -257,6 +286,70 @@ $('#cloud').onclick=()=>{online=!online;historyList=[];$('#cloud').textContent=o
 
 $('#voice').onclick=()=>{speak=!speak;$('#voice').textContent=speak?'Voice on':'Voice off';if(!speak)stopAudio();else line('Voice enabled.')};
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let pilot=false,hands=false,wakeUntil=0,listener=null,retryAt=0;
+function setPilot(enabled){
+ pilot=enabled&&connected;
+ $('#pilot').textContent=pilot?'Pilot on':'Pilot off';
+ $('#pilot').setAttribute('aria-pressed',String(pilot));
+ $('#pilotInfo').hidden=!pilot;
+}
+function quiet(){
+ const old=listener;listener=null;
+ if(old)old.abort();
+ retryAt=Date.now()+400;
+}
+function setHands(enabled){
+ hands=enabled;wakeUntil=0;quiet();
+ $('#hands').textContent=hands?'Hands-free on':'Hands-free off';
+ $('#hands').setAttribute('aria-pressed',String(hands));
+ $('#mic').disabled=hands||busy;
+ $('#wake').hidden=!hands;
+ if(!hands)stopAudio();
+}
+function voiceCommand(raw){
+ const text=raw.trim().replace(/[.!?]+$/,'');
+ const wake=text.match(/^(?:hey[ ,]+)?(?:ultron|ultra n)\b[ ,:.-]*/i);
+ if(!wake&&Date.now()>=wakeUntil)return '';
+ const cmd=wake?text.slice(wake[0].length).trim():text;
+ wakeUntil=cmd?0:Date.now()+8000;
+ return cmd;
+}
+function listenLoop(){
+ if(!hands)return;
+ const blocked=busy||listening||speechJob||audio||window.speechSynthesis?.speaking||window.speechSynthesis?.pending||$('#settings').open;
+ if(blocked){if(listener)quiet();$('#wake').textContent='Listening paused';return}
+ $('#wake').textContent=Date.now()<wakeUntil?'Listening for your command…':listener?'Listening • Say “Ultron” followed by a command':'Starting microphone…';
+ if(listener||Date.now()<retryAt)return;
+ try{
+  const r=listener=new Recognition();r.lang='en-US';r.continuous=false;r.interimResults=false;
+  r.onresult=e=>{
+   if(listener!==r||!hands||busy)return;
+   const cmd=voiceCommand(e.results[e.resultIndex||0][0].transcript);
+   quiet();
+   if(cmd)submitCommand(cmd.slice(0,2000));
+  };
+  r.onerror=e=>{
+   if(listener!==r||e.error==='no-speech'||e.error==='aborted')return;
+   setHands(false);line('Hands-free stopped: '+e.error+'. Check microphone permissions and connection.');
+  };
+  r.onend=()=>{if(listener===r){listener=null;retryAt=Date.now()+350}};
+  r.start();
+ }catch{setHands(false);line('Cannot start the microphone. Check speech recognition permissions.')}
+}
+$('#pilot').onclick=()=>{
+ if(!connected)return line('Start Ultron from Windows to use Pilot.');
+ setPilot(!pilot);
+};
+$('#hands').onclick=()=>{
+ if(hands){setHands(false);return}
+ if(!Recognition)return line('Hands-free requires browser speech recognition. Try Edge or Chrome.');
+ if(listening)return line('Stop Talk first.');
+ if(!confirm('Listen repeatedly while this dashboard is open? Your browser may send microphone audio to its speech service. Commands after “Ultron” run automatically, including supported Pilot actions when enabled.'))return;
+ setHands(true);retryAt=0;listenLoop();
+};
+window.addEventListener('pagehide',()=>{setHands(false);setPilot(false)});
+setInterval(listenLoop,250);
+
 let rec;
 $('#mic').onclick=()=>{
  if(!Recognition)return line('Dictation is unavailable here. Try Microsoft Edge or Chrome, or type a command.');

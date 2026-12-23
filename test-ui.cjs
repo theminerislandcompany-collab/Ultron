@@ -6,9 +6,9 @@ const noop=()=>{}, ctx=new Proxy({createRadialGradient:()=>({addColorStop:noop})
 const storage={};
 function build(){
  const nodes={};
- const el=()=>({showModal:noop,close:noop,value:'',children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},getContext:()=>ctx,focus:noop});
+ const el=()=>({setAttribute:noop,showModal:noop,close:noop,value:'',children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},getContext:()=>ctx,focus:noop});
  const find=k=>nodes[k]??=el();
- const env={performance,Map,window:{},localStorage:storage,document:{documentElement:{style:{setProperty:noop}},createElement:el,querySelector:find,addEventListener:noop},setInterval:noop,matchMedia:()=>({matches:false}),cancelAnimationFrame:noop,requestAnimationFrame:noop,AbortSignal};
+ const env={performance,Map,window:{addEventListener:noop},localStorage:storage,document:{documentElement:{style:{setProperty:noop}},createElement:el,querySelector:find,addEventListener:noop},setInterval:noop,matchMedia:()=>({matches:false}),cancelAnimationFrame:noop,requestAnimationFrame:noop,AbortSignal};
  vm.runInNewContext(scripts,vm.createContext(env));
  return {find,env,send:q=>{find('input').value=q;return find('form').onsubmit({preventDefault:noop})}};
 }

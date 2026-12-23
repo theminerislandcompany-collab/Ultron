@@ -1,5 +1,6 @@
 Unicode true
 Name "Ultron"
+Icon "Ultron.ico"
 OutFile "Ultron.exe"
 RequestExecutionLevel user
 SilentInstall silent

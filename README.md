@@ -1,23 +1,33 @@
-# Ultron 0.3 • Windows preview
+# Ultron 0.4 • Windows preview
 
-An original personal assistant prototype with an animated particle sphere, optional voice input and spoken replies, a local task list and a single countdown. This standalone build does not contain OpenUltron source, desktop automation, always-on listening or a native overlay.
+An original personal assistant prototype with an animated particle sphere, optional voice input and spoken replies, a local task list and a single countdown. This standalone build adds a limited Windows Pilot and browser-based wake phrase. It does not include the original OpenUltron engine or a native overlay.
 
 ## Windows x64 installer
 
-[Download Ultron-0.3-Full-Offline-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-0.3-Full-Offline-x64.exe) · [SHA-256](SHA256SUMS)
+[Download Ultron-0.4-Full-Offline-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-0.4-Full-Offline-x64.exe) · [SHA-256](SHA256SUMS)
 
 ### Install and launch
 
-1. Close older copies. If you installed the 0.1 or 0.2 preview, run **Uninstall Ultron Preview** first. Version 0.3 uses a separate directory. Your browser task data stays in the same browser profile.
+1. Close older copies. If you installed the 0.1 or 0.2 preview, run **Uninstall Ultron Preview** first. Version 0.4 uses a separate directory. Your browser task data stays in the same browser profile.
 2. Run the offline setup wizard. Choose whether to add a desktop shortcut. The installer places the app and a private copy of Python 3.14.11 in `%LOCALAPPDATA%\Programs\Ultron`. It does not change your system Python or PATH.
 3. Open **Ultron** from Start. The app runs on 127.0.0.1:8771 and opens your default browser. Edge or Chrome is recommended for dictation. Use **Quit Ultron** at the bottom of the dashboard before installing updates or uninstalling. Closing a browser tab alone leaves the local server running. Reopening Ultron brings the dashboard back.
 4. To uninstall, use Windows Settings → Apps → Installed apps → Ultron → Uninstall. Browser data remains.
 
-The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-0.3-Full-Offline-x64.exe` in PowerShell and compare against SHA256SUMS. Installation and local commands work offline. Cloud services need internet access and credentials.
+The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-0.4-Full-Offline-x64.exe` in PowerShell and compare against SHA256SUMS. Installation and local commands work offline. Cloud services need internet access and credentials.
 
 ### Build
 
 On Linux with NSIS 3.11 and Python 3.11+, run `python installer/build.py`. The script verifies the SHA-256 of the official Python embeddable ZIP and bundles the runtime including its license. Set ULTRON_RUNTIME_ZIP to use a local archive. MAKENSIS can point to the compiler executable. Verify extracted runtime files against that ZIP and test install, launch, quit, relaunch and uninstall on Windows x64 before production rollout.
+
+## Pilot and hands-free mode
+
+To update from 0.3 select **Quit Ultron**, run the 0.4 installer with Desktop shortcut selected, then open the new shortcut and reload the dashboard. The shortcut uses a dedicated blue U icon. Close old dashboard tabs.
+
+- **Hands-free** asks for permission, then restarts browser speech recognition between commands. Say “Ultron, time” or “Ultron” and give a command within eight seconds. Say “Ultron, stop hands-free” to stop. Enable Voice for spoken replies. Opening Settings ends hands-free mode. Keep one dashboard open and active. Speech recognition depends on browser support and may send ambient audio to the browser vendor even before the wake phrase. This is not an offline wake-word detector. Avoid confidential conversations and turn off listening when away.
+- **Pilot** accepts typed commands or hands-free requests such as “Ultron, pilot mode, open Notepad”. Each further spoken command needs the wake phrase. Say “Ultron, stop pilot” to return to chat. Pilot runs recognized actions immediately. Unsupported Pilot requests stay local. Pilot does not send email, submit forms, execute arbitrary commands, or interpret model responses as actions.
+- Supported apps are Calculator, Paint, File Explorer, Notepad and Task Manager. Open GitHub, YouTube or Google, or say “search YouTube for jazz”. Searches send query text to the selected site.
+- Try “add 12 and 30” or “multiply 7 by 8”. The Windows PowerShell helper targets Standard Calculator via UI Automation and clears its current entry. If the helper fails the dashboard can still calculate the answer. Use digits. Set ULTRON_DISABLE_DESKTOP_CONTROL=1 before launch to disable desktop commands.
+- Native Windows shell behavior, microphone accuracy and Calculator interaction require testing on the target PC. Browser tests simulate speech events and desktop actions.
 
 ## Start from source
 
