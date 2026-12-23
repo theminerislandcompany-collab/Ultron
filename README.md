@@ -2,7 +2,17 @@
 
 An original personal assistant prototype with an animated particle sphere, optional voice input and spoken replies, a local task list and a single countdown. This standalone build does not contain OpenUltron source, desktop automation, always-on listening or a native overlay.
 
-## Start
+## Windows x64 installer
+
+[Download Ultron-Setup-x64.exe](https://github.com/theminerislandcompany-collab/Ultron/raw/refs/heads/main/Ultron-Setup-x64.exe) · [SHA-256](SHA256SUMS)
+
+Close any previous copy. Run the installer and select OK. It installs into `%LOCALAPPDATA%\UltronPreview` and writes launch and uninstall scripts to the current user's Start menu Programs folder. Open **Ultron Preview** from Start or run `%LOCALAPPDATA%\UltronPreview\Start.cmd`. To remove the program, open **Uninstall Ultron Preview** in Start or run its script via Win+R → `shell:programs`. Browser data remains. Installing over an earlier copy replaces the three bundled app files and two menu scripts.
+
+The preview is unsigned. Windows may warn or block it. Verify the download with `Get-FileHash .\Ultron-Setup-x64.exe` in PowerShell and compare against SHA256SUMS. The source ZIP is an alternative. The installer works offline and does not install Python. Without Python 3.11+ it opens the basic HTML dashboard. Full chat requires Python and a separately configured API key.
+
+To rebuild on x86-64 Linux with GCC and GNU binutils supporting i386pep, run `python installer/build.py`. This checks embedded files and simulates setup with mock Windows APIs. A native Windows install / launch / uninstall test is still needed.
+
+## Start from source
 
 Extract the whole ZIP. With Python 3.11 or newer installed, double-click Start.cmd or run `python ultron.py`. Open http://127.0.0.1:8771/ in Edge or Chrome if the browser does not open automatically. Leave the console running. Press Ctrl+C there to stop. No pip packages are needed for the app. Opening index.html directly gives a limited offline preview.
 
