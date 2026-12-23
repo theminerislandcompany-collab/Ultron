@@ -1,4 +1,4 @@
-# Ultron 0.1 • Windows preview
+# Ultron 0.2 • Windows preview
 
 An original personal assistant prototype with an animated particle sphere, optional voice input and spoken replies, a local task list and a single countdown. This standalone build does not contain OpenUltron source, desktop automation, always-on listening or a native overlay.
 
@@ -20,9 +20,14 @@ Try `task Review inventory`, `tasks`, `timer 5 min`, `cancel timer`, `time`, `da
 
 Talk starts one dictation session. Review the transcript and press Send. Microphone access, speech recognition and voices depend on your browser and OS. Speech services may process audio or text remotely. Leave voice features off for confidential material.
 
-## Optional AI
+## Settings
 
-Set OPENAI_API_KEY in the launcher process environment before starting. Never commit keys or paste them into the app. ULTRON_MODEL overrides the default gpt-4.1-mini. Enable AI in the page to submit unmatched commands and up to four previous AI exchanges to the OpenAI Responses API. API billing applies. Local tasks are not automatically included. Switch AI off to reset model context. Clear chat also removes visible conversation. The key stays in the Python process.
+1. Launch through Start.cmd with Python 3.11+. Select Settings. Choose OpenRouter, Gemini, DeepSeek or OpenAI. Enter that provider's API key and click List models, or type an exact model ID. Choose a text chat model. Some models in provider catalogs support other operations only.
+2. For ElevenLabs, choose it under Voice service, enter a separate key, then select List voices or paste your voice ID. The list shows up to 100 accessible voices. Preview uses billable speech synthesis. Choose Browser for system speech.
+3. Pick a color. Apply settings resets AI context and turns speech off. Use AI on the dashboard to toggle cloud chat, and Voice to enable spoken replies. To switch providers, reopen Settings. The previous chat stays visible but is not included in the new model's context.
+4. Pasted keys are held in this tab's memory and sent to the local Python process for each applicable request. Reload or Forget pasted keys to clear them. Only provider, model IDs, voice settings, color and tasks persist in browser storage. Never type keys in chat or commit them. For persistent access, the launcher can read OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY and ELEVENLABS_API_KEY from its environment. Pasted keys take priority. ULTRON_MODEL sets the OpenAI fallback.
+
+When AI is on, the selected service receives unmatched commands and up to four prior AI exchanges. OpenRouter may route requests to downstream providers. When ElevenLabs speech is on, it receives reply text including local responses such as task lists, up to 4,000 characters per response. Usage fees may apply. Switch off Voice before working with private data.
 
 Use on a trusted single-user computer only. Other local processes can reach the loopback server. Do not expose or proxy it to the internet.
 

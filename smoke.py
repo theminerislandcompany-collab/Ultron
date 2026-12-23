@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 import ultron as u
 
 u.KEY = "mock"
-u.ask = lambda messages: "Mock reply"
+u.ask = lambda messages,*args: "Mock reply"
 with u.ThreadingHTTPServer((u.HOST,u.PORT),u.Handler) as server, sync_playwright() as p:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM"))
@@ -15,8 +15,8 @@ with u.ThreadingHTTPServer((u.HOST,u.PORT),u.Handler) as server, sync_playwright
     page.set_default_timeout(4000)
     page.goto(u.ORIGIN)
     def send(q):
-        page.fill("input", q)
-        page.press("input","Enter")
+        page.fill("form input", q)
+        page.press("form input","Enter")
     send("task <b>test</b>")
     page.reload()
     assert page.inner_text("#items").startswith("<b>test</b>")

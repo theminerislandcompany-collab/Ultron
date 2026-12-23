@@ -16,8 +16,19 @@ input{flex:1;background:#06121c}form{margin:16px 0 12px}form button{background:#
 nav{display:flex;flex-wrap:wrap;gap:7px}nav button{background:transparent;padding:8px 10px}
 #items{max-height:120px;overflow:auto}.task{padding:7px 0;overflow-wrap:anywhere;border-bottom:1px solid #173140}
 .task button{padding:5px 9px}#timer{color:#ffc281}footer{padding:18px 0;border-top:1px solid #223a48;margin-top:25px;flex-wrap:wrap}
-#notice{font-size:12px;color:#a2bccc;margin-top:15px}#state{display:block;margin-top:-14px;padding-bottom:20px}
+#notice{overflow-wrap:anywhere;font-size:12px;color:#a2bccc;margin-top:15px}#state{display:block;margin-top:-14px;padding-bottom:20px}
 @media(max-width:800px){section{display:block}canvas{width:min(100%,36vh)}article{padding:16px}header{height:60px}b{font-size:15px}footer{font-size:10px}}
+
+dialog{width:min(460px,94vw);background:#091722;color:#ebf8ff;border:1px solid var(--accent);border-radius:18px;padding:22px;color-scheme:dark}
+dialog::backdrop{background:#020810cc}dialog h2{margin:0 0 12px}
+dialog label{display:block;margin:12px 0 5px;font-size:13px;color:#c0d5de}
+dialog input,select{width:100%;margin-top:4px;min-width:0}
+select{padding:10px;background:#0d2532;border:1px solid #285062;border-radius:9px;color:white}
+#accent{padding:3px;height:36px}#preview{margin-top:8px}
+.hint,#feedback{font-size:13px;color:#a8c4d4}#feedback{color:#ffc281}
+#save,form button{background:var(--accent);color:#04101a;text-shadow:0 0 3px white}
+#state,time,b:before,#settingsBtn{color:color-mix(in srgb,var(--accent),white 30%)}
+@media(max-width:420px){time{display:none}}
 </style>
 <main>
 <header><b>ULTRON</b><time id="clock"></time><button id="motion">Pause motion</button></header>
@@ -26,17 +37,147 @@ nav{display:flex;flex-wrap:wrap;gap:7px}nav button{background:transparent;paddin
 <div class="row"><small>COMMAND DESK</small><button id="clear">Clear chat</button></div>
 <div id="log" role="log"></div>
 <form><input aria-label="Command" maxlength="2000" placeholder="Type a command…" required autocomplete="off"><button>Send ↗</button></form>
-<nav><button id="mic">◉ Talk</button><button id="voice">Voice off</button><button id="cloud" hidden>AI off</button><button id="help">Commands</button></nav>
+<nav><button id="settingsBtn">Settings</button><button id="mic">◉ Talk</button><button id="voice">Voice off</button><button id="cloud" hidden>AI off</button><button id="help">Commands</button></nav>
 <div id="notice"></div>
 </article></section>
 <div class="row"><small id="count">TASKS</small><span id="timer" role="status"></span><button id="newtask">＋ Add task</button></div>
 <div id="items"></div>
-<footer><span>ULTRON / 0.1 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span></footer>
+<footer><span>ULTRON / 0.2 PREVIEW</span><span id="storage">TASKS SAVED IN THIS BROWSER</span></footer>
 </main>
+<dialog id="settings" aria-labelledby="title">
+<div class="row"><h2 id="title">Settings</h2><button id="close">Cancel</button></div>
+<small>INTELLIGENCE</small>
+<label>Provider<select id="provider"><option>OpenAI</option><option>OpenRouter</option><option>Gemini</option><option>DeepSeek</option></select></label>
+<label>Provider API key<input type="password" id="apikey" autocomplete="off" maxlength="1024"></label>
+<label>Chat model ID</label>
+<div class="row"><input aria-label="Chat model ID" id="model" list="models" maxlength="200"><button id="loadModels">List models</button></div>
+<datalist id="models"></datalist>
+<select id="choices" aria-label="Choose model" hidden></select>
+<p><small>SPEECH</small></p>
+<label>Voice service<select id="engine"><option>Browser</option><option>ElevenLabs</option></select></label>
+<div id="eleven" hidden>
+<label>ElevenLabs API key<input id="voicekey" type="password" autocomplete="off" maxlength="1024"></label>
+<label>Custom voice ID</label><div class="row"><input aria-label="Voice ID" id="vid" placeholder="Paste voice ID"><button id="loadVoices">List voices</button></div>
+<select id="voices" aria-label="Choose voice" hidden></select>
+<button id="preview">Preview voice · uses credits</button>
+</div>
+<label>Interface and orb color<input id="accent" type="color"></label>
+<p class="hint">Pasted keys last until reload. Lists contact the selected service. ElevenLabs receives spoken text when enabled. Usage fees may apply.</p>
+<p id="feedback" role="status"></p>
+<div class="row"><button id="forget">Forget pasted keys</button><button id="save">Apply settings</button></div>
+</dialog>
+
 <script>
 'use strict';
 const $=s=>document.querySelector(s), input=$('input'), log=$('#log'), token='__SESSION__';
 let tasks=[],historyList=[],deadline=0,online=false,busy=false,speak=false,listening=false;
+const connected=!!token&&!token.startsWith('_'), keys=new Map();
+let prefs={provider:'OpenAI',models:{OpenAI:'',Gemini:'',OpenRouter:'',DeepSeek:'deepseek-flash'},engine:'Browser',voice:'',accent:'#72e7f3'};
+try{Object.assign(prefs,JSON.parse(localStorage.ultronPrefs||'{}'))}catch{}
+let draft, audio, audioUrl, speechJob, generation=0;
+function theme(){
+ document.documentElement.style.setProperty('--accent',prefs.accent);
+ $('#voice').disabled=prefs.engine==='Browser'?!window.speechSynthesis:!connected;
+ $('#cloud').hidden=!connected;
+}
+function stopAudio(){
+ window.speechSynthesis?.cancel();
+ speechJob?.abort();speechJob=null;
+ audio?.pause();audio=null;
+ if(audioUrl)URL.revokeObjectURL(audioUrl);
+ audioUrl=null;
+}
+async function request(path,data,signal){
+ const res=await fetch(path,{method:'POST',headers:{'X-Session':token,'Content-Type':'application/json'},body:JSON.stringify(data),signal:signal||AbortSignal.timeout(35000)});
+ if(!res.ok)throw Error(({401:'Enter a valid API key.',402:'Check provider credits.',403:'Check permissions or reload Ultron.',404:'Check the model or voice ID.',429:'Service busy or rate limited. Try again.'})[res.status]||'Request failed. Check model, access and connection.');
+ return res;
+}
+async function play(text,voice,key,preview=false){
+ stopAudio();
+ const job=speechJob=new AbortController();
+ try{
+  const res=await request('/speech',{text:text.slice(0,4000),voice,key},job.signal);
+  const blob=await res.blob();
+  if(job.signal.aborted)return;
+  audioUrl=URL.createObjectURL(blob);audio=new Audio(audioUrl);
+  audio.onended=()=>{if(job===speechJob)stopAudio()};
+  await audio.play();
+ }catch(e){
+  if(job.signal.aborted)return;
+  stopAudio();
+  if(preview)feedback(e.message);
+  else{speak=false;$('#voice').textContent='Voice off';line('Voice unavailable. '+e.message)}
+ }
+}
+function feedback(s){$('#feedback').textContent=s}
+function showProvider(){
+ generation++;
+ const p=$('#provider').value;
+ $('#apikey').value=draft.keys.get(p)||'';
+ $('#apikey').placeholder='Paste key or use environment';
+ $('#model').value=draft.models[p]||'';
+ $('#model').placeholder=p==='OpenAI'?'Server default':'Select or type ID';
+ $('#choices').hidden=true;$('#models').replaceChildren();feedback('');
+}
+function remember(){
+ draft.models[draft.provider]=$('#model').value.trim();
+ draft.keys.set(draft.provider,$('#apikey').value.trim());
+}
+$('#settingsBtn').onclick=()=>{
+ stopAudio();
+ draft={provider:prefs.provider,models:{...prefs.models},keys:new Map(keys)};
+ $('#provider').value=prefs.provider;$('#engine').value=prefs.engine;
+ $('#voicekey').value=keys.get('ElevenLabs')||'';$('#vid').value=prefs.voice;
+ $('#accent').value=prefs.accent;$('#eleven').hidden=prefs.engine!=='ElevenLabs';
+ $('#voices').hidden=true;showProvider();$('#settings').showModal();
+ if(!connected)feedback('Launch Start.cmd with Python 3.11+ to use cloud services.');
+};
+$('#provider').onchange=()=>{remember();draft.provider=$('#provider').value;showProvider()};
+$('#engine').onchange=()=>{$('#eleven').hidden=$('#engine').value!=='ElevenLabs';stopAudio()};
+$('#close').onclick=()=>$('#settings').close();
+$('#settings').onclose=()=>{generation++;draft=null;$('#apikey').value='';$('#voicekey').value='';stopAudio()};
+$('#forget').onclick=()=>{
+ keys.clear();draft.keys.clear();$('#apikey').value='';$('#voicekey').value='';
+ online=false;speak=false;stopAudio();historyList=[];$('#cloud').textContent='AI off';$('#voice').textContent='Voice off';
+ feedback('Pasted keys cleared. Environment keys are unchanged.');
+};
+async function catalog(voices){
+ if(!connected)return feedback('Start the Python launcher first.');
+ const version=++generation,p=$('#provider').value;
+ feedback('Loading…');
+ try{
+  const res=await request(voices?'/voices':'/models',{provider:p,key:$(voices?'#voicekey':'#apikey').value.trim()});
+  const values=await res.json();if(version!==generation)return;
+  const select=$(voices?'#voices':'#choices');
+  select.replaceChildren(new Option('Select from list…',''));
+  for(const v of values){
+   const [id,name]=voices?v:[v,v];
+   select.append(new Option(name,id));
+   if(!voices)$('#models').append(new Option(id,id));
+  }
+  select.hidden=false;select.onchange=()=>{if(select.value)$(voices?'#vid':'#model').value=select.value};
+  feedback(voices?'Choose a voice or paste its ID.':'Select a chat-capable model or type its ID.');
+ }catch(e){if(version===generation)feedback(e.message)}
+}
+$('#loadModels').onclick=()=>catalog(false);
+$('#loadVoices').onclick=()=>catalog(true);
+$('#preview').onclick=()=>{
+ if(!connected||!$('#vid').value.trim())return feedback('Launch with Python and enter a voice ID.');
+ play('Ultron online. How can I help?', $('#vid').value.trim(),$('#voicekey').value.trim(),true);
+};
+$('#save').onclick=()=>{
+ remember();
+ const provider=draft.provider,engine=$('#engine').value,voice=$('#vid').value.trim();
+ if(provider!=='OpenAI'&&!draft.models[provider])return feedback('Choose a chat model.');
+ if(engine==='ElevenLabs'&&!/^[a-zA-Z0-9_-]+$/.test(voice))return feedback('Choose a voice or enter its ID.');
+ draft.keys.set('ElevenLabs',$('#voicekey').value.trim());
+ for(const [p,k] of draft.keys)keys.set(p,k);
+ prefs={provider,models:draft.models,engine,voice,accent:$('#accent').value};
+ historyList=[];speak=false;$('#voice').textContent='Voice off';
+ theme();paint(performance.now());$('#settings').close();status();
+ try{localStorage.ultronPrefs=JSON.stringify(prefs)}catch{line('Settings applied to this tab only.')}
+};
+theme();
 try{const a=JSON.parse(localStorage.ultronTasks||'[]');if(Array.isArray(a))tasks=a.filter(x=>typeof x==='string')}catch{}
 function render(){
  $('#count').textContent='OPEN TASKS  /  '+tasks.length;
@@ -54,12 +195,12 @@ function save(){
 function line(text,user=false){
  const p=document.createElement('p');p.textContent=text;if(user)p.className='you';
  log.append(p);log.scrollTop=log.scrollHeight;
- if(!user&&speak){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
+ if(!user&&speak){if(prefs.engine==="ElevenLabs"){play(text,prefs.voice,keys.get("ElevenLabs"));return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}
 }
 const intro='Ultron online. Try “task Review quotes”, “timer 5 min” or “time”.';
 function status(){
- $('#state').textContent=listening?'LISTENING':busy?'THINKING':window.speechSynthesis?.speaking?'SPEAKING':'READY';
- $('#notice').textContent=(online?'AI on • Unmatched commands and recent AI chat go to OpenAI. Usage may cost money.':'Local commands only.')+' Browser dictation may use an online service. Review before sending.';
+ $('#state').textContent=listening?'LISTENING':busy?'THINKING':(audio||window.speechSynthesis?.speaking)?'SPEAKING':'READY';
+ $('#notice').textContent=prefs.provider+' / '+(prefs.models[prefs.provider]||'default')+' · '+prefs.engine+' · '+(online?'AI on • Unmatched commands and recent AI chat go to the selected provider. Usage may cost money.':'Local commands only.')+' Browser dictation may use an online service. Review before sending.';
 }
 function tick(){
  const now=new Date();$('#clock').textContent=now.toLocaleTimeString();
@@ -88,31 +229,31 @@ $('form').onsubmit=async e=>{
  e.preventDefault();const q=input.value.trim();if(!q||busy||listening)return;
  input.value='';line(q,true);const result=local(q);
  if(result!==undefined)return line(result);
- if(!online)return line('Type help for local commands. '+($('#cloud').hidden?'Launch with OPENAI_API_KEY for AI chat.':'Enable AI to chat.'));
- busy=true;status();for(const id of ['#clear','#cloud','#mic','form button'])$(id).disabled=true;
+ if(!online)return line('Type help for local commands. '+($('#cloud').hidden?'Launch with Python 3.11+ for AI chat.':'Enable AI to chat.'));
+ busy=true;status();for(const id of ['#settingsBtn','#clear','#cloud','#mic','form button'])$(id).disabled=true;
  try{
   const messages=[...historyList,{role:'user',content:q}];
-  const res=await fetch('/ask',{method:'POST',headers:{'X-Session':token,'Content-Type':'application/json'},body:JSON.stringify(messages),signal:AbortSignal.timeout(35000)});
-  if(!res.ok)throw Error();
+  const provider=prefs.provider;
+  const res=await request('/ask',{messages,provider,model:prefs.models[provider],key:keys.get(provider)});
   const answer=await res.text();line(answer);
   historyList=[...messages,{role:'assistant',content:answer.slice(0,2000)}].slice(-8);
- }catch{line('AI unavailable. Check your connection, model and API settings. Local commands still work.')}
- finally{busy=false;for(const id of ['#clear','#cloud','#mic','form button'])$(id).disabled=false;status()}
+ }catch(e){line('AI unavailable. '+e.message)}
+ finally{busy=false;for(const id of ['#settingsBtn','#clear','#cloud','#mic','form button'])$(id).disabled=false;status()}
 };
-$('#clear').onclick=()=>{log.replaceChildren();historyList=[];window.speechSynthesis?.cancel();line(intro)};
+$('#clear').onclick=()=>{log.replaceChildren();historyList=[];stopAudio();line(intro)};
 $('#newtask').onclick=()=>{if(!input.value)input.value='task ';input.focus()};
 $('#help').onclick=()=>line(local('help'));
-$('#cloud').hidden=!token||token.startsWith('_');
+
 $('#cloud').onclick=()=>{online=!online;historyList=[];$('#cloud').textContent=online?'AI on':'AI off';status()};
-$('#voice').disabled=!window.speechSynthesis;
-$('#voice').onclick=()=>{speak=!speak;$('#voice').textContent=speak?'Voice on':'Voice off';if(!speak)speechSynthesis.cancel();else line('Voice enabled.')};
+
+$('#voice').onclick=()=>{speak=!speak;$('#voice').textContent=speak?'Voice on':'Voice off';if(!speak)stopAudio();else line('Voice enabled.')};
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec;
 $('#mic').onclick=()=>{
  if(!Recognition)return line('Dictation is unavailable here. Try Microsoft Edge or Chrome, or type a command.');
  if(listening){rec.abort();return}
  try{
-  speechSynthesis.cancel();rec=new Recognition();rec.lang='en-US';
+  stopAudio();rec=new Recognition();rec.lang='en-US';
   rec.onresult=e=>{input.value=(input.value+' '+e.results[0][0].transcript).trim().slice(0,2000);input.focus()};
   rec.onerror=e=>line('Dictation stopped: '+e.error+'. You can still type.');
   rec.onend=()=>{listening=false;$('#mic').textContent='◉ Talk';status()};
@@ -135,19 +276,19 @@ function paint(ms){
  angle+=dt*(active?.001:.00026);
  ctx.setTransform(1,0,0,1,400,400);ctx.clearRect(-400,-400,800,800);
  const g=ctx.createRadialGradient(0,0,0,0,0,350);
- ['#efffff','#50faff','#0988bb88','#06396b55','#12bfea22','#0bdfff00'].forEach((v,i)=>g.addColorStop([0,.035,.18,.39,.62,1][i],v));
+ ['#ffffff',prefs.accent,prefs.accent+'77',prefs.accent+'33',prefs.accent+'18',prefs.accent+'00'].forEach((v,i)=>g.addColorStop([0,.035,.18,.39,.62,1][i],v));
  ctx.fillStyle=g;ctx.fillRect(-400,-400,800,800);
  ctx.save();ctx.rotate(-.28);
  for(let i=0;i<180;i++){
   ctx.rotate(tau/180);ctx.fillStyle=i%15?'#4faac181':'#91f4fa';ctx.fillRect(306,0,i%15?5:20,2);
  }
  for(let i=0;i<6;i++){
-  ctx.beginPath();ctx.strokeStyle=i===4?'#ffbe6a':'#67ddff99';ctx.lineWidth=i%2?1:3;
+  ctx.beginPath();ctx.strokeStyle=i===4?'#ffbe6a':prefs.accent+'99';ctx.lineWidth=i%2?1:3;
   const a=angle*(i%2?1:-1)+i;
   ctx.arc(0,0,258+i*7,a,a+1.3+i*.28);ctx.stroke();
  }
  for(let i=0;i<5;i++){
-  ctx.beginPath();ctx.strokeStyle='#5efbff5c';ctx.lineWidth=1;
+  ctx.beginPath();ctx.strokeStyle=prefs.accent+'5c';ctx.lineWidth=1;
   ctx.ellipse(0,0,280,50+25*Math.cos(angle+i),i*.19+angle*.2,0,tau);ctx.stroke();
  }
  const c=Math.cos(angle),s=Math.sin(angle);
@@ -156,7 +297,7 @@ function paint(ms){
   const depth=z*c-x*s;
   const radius=(188+Math.sin(y*13+angle*9+w)*(active?24:10)+6*Math.cos(angle*8))/(1-depth*.19);
   const size=1.5+depth;
-  ctx.fillStyle=depth>0?'#59deffbf':'#278cd67a';
+  ctx.fillStyle=depth>0?prefs.accent+'bf':prefs.accent+'69';
   ctx.fillRect((x*c+z*s)*radius,y*radius,size,size);
  }
  ctx.restore();

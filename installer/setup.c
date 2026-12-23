@@ -38,7 +38,7 @@ static void put(Path folder,Path name,const unsigned char *data,unsigned length)
  }
 }
 void setup(void){
- if(MessageBoxW(0,L"Install Ultron 0.1 preview for this user?\n\nSetup will add or replace Ultron files in Local AppData and two Start menu entries. Full mode requires Python 3.11 or newer. Without Python the basic dashboard opens in your browser.",L"Ultron Setup",0x21)!=1)ExitProcess(0);
+ if(MessageBoxW(0,L"Install Ultron 0.2 preview for this user?\n\nSetup will add or replace Ultron files in Local AppData and two Start menu entries. Full mode requires Python 3.11 or newer. Without Python the basic dashboard opens in your browser.",L"Ultron Setup",0x21)!=1)ExitProcess(0);
  if(SHGetFolderPathW(0,28,0,0,home)!=0||SHGetFolderPathW(0,2,0,0,menu)!=0||lstrlenW(home)>210||lstrlenW(menu)>210) fail();
  lstrcatW(home,L"\\UltronPreview");
  if(!CreateDirectoryW(home,0)&&GetLastError()!=183)fail();

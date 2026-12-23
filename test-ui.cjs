@@ -6,9 +6,9 @@ const noop=()=>{}, ctx=new Proxy({createRadialGradient:()=>({addColorStop:noop})
 const storage={};
 function build(){
  const nodes={};
- const el=()=>({value:'',children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},getContext:()=>ctx,focus:noop});
+ const el=()=>({showModal:noop,close:noop,value:'',children:[],append(x){this.children.push(x)},replaceChildren(){this.children=[]},getContext:()=>ctx,focus:noop});
  const find=k=>nodes[k]??=el();
- const env={window:{},localStorage:storage,document:{createElement:el,querySelector:find,addEventListener:noop},setInterval:noop,matchMedia:()=>({matches:false}),cancelAnimationFrame:noop,requestAnimationFrame:noop,AbortSignal};
+ const env={performance,Map,window:{},localStorage:storage,document:{documentElement:{style:{setProperty:noop}},createElement:el,querySelector:find,addEventListener:noop},setInterval:noop,matchMedia:()=>({matches:false}),cancelAnimationFrame:noop,requestAnimationFrame:noop,AbortSignal};
  vm.runInNewContext(scripts,vm.createContext(env));
  return {find,env,send:q=>{find('input').value=q;return find('form').onsubmit({preventDefault:noop})}};
 }
@@ -30,5 +30,23 @@ function build(){
  assert.equal(latest(),'mock answer');
  env.fetch=async()=>{throw Error()};await send('hello');assert.match(latest(),/unavailable/);
  assert.equal(find('form button').disabled,false);
- console.log('UI logic passed');
+ find('#settingsBtn').onclick();
+ find('#apikey').value='openai-fake';
+ find('#provider').value='Gemini';find('#provider').onchange();
+ assert.equal(find('#apikey').value,'');
+ find('#apikey').value='gemini-fake';find('#model').value='flash';
+ find('#accent').value='#aa2288';find('#save').onclick();
+ assert.ok(!JSON.stringify(storage).includes('fake'));
+ assert.equal(JSON.parse(storage.ultronPrefs).accent,'#aa2288');
+ let sent;
+ env.fetch=async(url,opt)=>{sent=JSON.parse(opt.body);return {ok:true,text:async()=>'ok'}};
+ await send('new context');
+ assert.equal(sent.provider,'Gemini');assert.equal(sent.key,'gemini-fake');
+ assert.equal(sent.model,'flash');assert.equal(sent.messages.length,1);
+ find('#settingsBtn').onclick();
+ find('#provider').value='OpenAI';find('#provider').onchange();
+ assert.equal(find('#apikey').value,'openai-fake');
+ find('#forget').onclick();
+ assert.equal(find('#apikey').value,'');
+ console.log('UI logic and settings isolation passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

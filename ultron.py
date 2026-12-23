@@ -1,5 +1,7 @@
 """Loopback-only desktop launcher. Requires Python 3.11+."""
 import json
+import re
+import urllib.error
 import os
 import secrets
 import threading
@@ -17,18 +19,90 @@ BUSY = threading.BoundedSemaphore(1)
 PAGE = Path(__file__).with_name("index.html").read_bytes()
 
 
-def ask(messages):
-    payload = dict(model=os.getenv("ULTRON_MODEL", "gpt-4.1-mini"),
-                   instructions="You are Ultron, a concise personal assistant. You cannot take actions or access local data. Never claim you did.",
-                   input=messages, store=False, max_output_tokens=500)
-    request = urllib.request.Request("https://api.openai.com/v1/responses",
-                                     json.dumps(payload).encode(),
-                                     {"Authorization": "Bearer " + KEY,
-                                      "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        result = json.load(response)
-    return "\n".join(c["text"] for item in result["output"]
-                     for c in item.get("content", []) if c.get("type") == "output_text")
+BASES = {"OpenAI": "https://api.openai.com/v1",
+         "Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+         "DeepSeek": "https://api.deepseek.com",
+         "OpenRouter": "https://openrouter.ai/api/v1"}
+VOICE = "https://api.elevenlabs.io"
+PROMPT = "You are Ultron, a concise personal assistant. You cannot control the PC. Never claim you took actions."
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def remote(url, headers, data=None, audio=False):
+    request = urllib.request.Request(url, None if data is None else json.dumps(data).encode(),
+                                     {**headers, "Content-Type": "application/json"})
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
+        body = response.read(12_000_001)
+        if len(body) > 12_000_000:
+            raise ValueError()
+        if audio:
+            if response.headers.get_content_type() != "audio/mpeg":
+                raise ValueError()
+            return body
+        return json.loads(body)
+
+
+def ask(messages, provider="OpenAI", model="", key=""):
+    data = dict(model=model or os.getenv("ULTRON_MODEL", "gpt-4.1-mini"),
+                messages=[dict(role="system", content=PROMPT), *messages])
+    if provider == "OpenAI":
+        data.update(store=False, max_completion_tokens=1500)
+    else:
+        data["max_tokens"] = 2048
+    result = remote(BASES[provider]+"/chat/completions", {"Authorization":"Bearer "+key}, data)
+    return result["choices"][0]["message"]["content"]
+
+
+def credentials(provider, supplied):
+    if provider not in (*BASES, "ElevenLabs") or not isinstance(supplied, str):
+        raise ValueError()
+    key = supplied or (KEY if provider == "OpenAI" else os.getenv(provider.upper()+"_API_KEY"))
+    if not key:
+        raise PermissionError()
+    if not re.fullmatch(r"[!-~]{1,1024}", key):
+        raise ValueError()
+    return key
+
+
+def dispatch(path, obj):
+    if isinstance(obj, list):
+        obj = dict(messages=obj)
+    if not isinstance(obj, dict):
+        raise ValueError()
+    voice = path in ("/voices", "/speech")
+    provider = "ElevenLabs" if voice else obj.get("provider", "OpenAI")
+    if not voice and provider not in BASES:
+        raise ValueError()
+    key = credentials(provider, obj.get("key", ""))
+    if path == "/voices":
+        result = remote(VOICE+"/v2/voices?page_size=100", {"xi-api-key":key})
+        return json.dumps([[v["voice_id"],v["name"]] for v in result["voices"]]).encode(), "application/json"
+    if path == "/speech":
+        vid, text = obj.get("voice",""), obj.get("text","")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",vid) or not isinstance(text,str) or not 0<len(text)<=4000:
+            raise ValueError()
+        return remote(VOICE+"/v1/text-to-speech/"+vid, {"xi-api-key":key,"Accept":"audio/mpeg"},
+                      dict(text=text,model_id="eleven_multilingual_v2"),True), "audio/mpeg"
+    if path == "/models":
+        result = remote(BASES[provider]+"/models", {"Authorization":"Bearer "+key})
+        return json.dumps(sorted(m["id"] for m in result["data"])).encode(), "application/json"
+    messages, model = obj.get("messages"), obj.get("model","")
+    if not isinstance(model,str) or len(model)>200 or (not model and provider!="OpenAI"):
+        raise ValueError()
+    if not (isinstance(messages,list) and 1<=len(messages)<=9 and len(messages)%2 and
+            all(isinstance(m,dict) and set(m)=={"role","content"} and
+                m["role"]==("assistant" if i%2 else "user") and
+                isinstance(m["content"],str) and 0<len(m["content"])<=4000
+                for i,m in enumerate(messages))):
+        raise ValueError()
+    answer=ask(messages,provider,model,key)
+    if not isinstance(answer,str) or not answer.strip():
+        raise OSError()
+    return answer.encode(), "text/plain"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -37,9 +111,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, body=b"", mime="text/plain"):
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime.startswith("audio") else mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -50,10 +124,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid() or self.path != "/":
             return self.reply(404)
-        self.reply(200, PAGE.replace(b"__SESSION__", TOKEN.encode() if KEY else b""), "text/html")
+        self.reply(200, PAGE.replace(b"__SESSION__", TOKEN.encode()), "text/html")
 
     def do_POST(self):
-        if not (self.valid() and KEY and self.path == "/ask" and
+        if not (self.valid() and self.path in ("/ask","/models","/speech","/voices") and
                 self.headers.get("Origin") == ORIGIN and self.headers.get("X-Session") == TOKEN):
             return self.reply(403)
         try:
@@ -61,25 +135,23 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 48000:
                 return self.reply(413)
             messages = json.loads(self.rfile.read(size))
-            if not (isinstance(messages, list) and 1 <= len(messages) <= 9 and
-                    all(isinstance(m, dict) and set(m) == {"role", "content"} and
-                        m["role"] == ("assistant" if i % 2 else "user") and
-                        isinstance(m["content"], str) and 0 < len(m["content"]) <= 4000
-                        for i, m in enumerate(messages)) and len(messages) % 2):
-                return self.reply(400)
         except ValueError:
             return self.reply(400)
         if not BUSY.acquire(False):
             return self.reply(429)
         try:
-            answer = ask(messages)
-            if not answer:
-                raise ValueError()
-        except (OSError, ValueError, KeyError, TypeError):
+            body, mime = dispatch(self.path, messages)
+        except urllib.error.HTTPError as exc:
+            return self.reply(exc.code if exc.code in (401,402,403,404,429) else 502)
+        except PermissionError:
+            return self.reply(401)
+        except (TypeError,ValueError):
+            return self.reply(400)
+        except (OSError,KeyError,IndexError):
             return self.reply(502)
         finally:
             BUSY.release()
-        self.reply(200, answer.encode())
+        self.reply(200, body, mime)
 
 
 if __name__ == "__main__":

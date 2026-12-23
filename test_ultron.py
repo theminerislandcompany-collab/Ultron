@@ -32,3 +32,41 @@ class ServerTest(unittest.TestCase):
                     self.assertEqual(send("/ask", data)[0], 502)
             finally:
                 server.shutdown()
+
+
+class ProviderTest(unittest.TestCase):
+    @patch.object(u, "remote")
+    def test_chat_and_catalog(self, remote):
+        for p,base in u.BASES.items():
+            data = dict(provider=p,key='fake-'+p,model="example",
+                        messages=[dict(role="user",content="hi")])
+            remote.return_value={"choices":[{"message":{"content":"reply"}}]}
+            self.assertEqual(u.dispatch("/ask",data)[0], b"reply")
+            url,headers,body=remote.call_args.args
+            self.assertEqual(url,base+"/chat/completions")
+            self.assertEqual(headers["Authorization"],"Bearer fake-"+p)
+            self.assertNotIn("fake-",str(body))
+            self.assertEqual(body["model"],"example")
+            remote.return_value={"data":[{"id":"test"}]}
+            self.assertEqual(u.dispatch("/models",data)[0],b'["test"]')
+            self.assertEqual(remote.call_args.args[0],base+"/models")
+
+    @patch.object(u, "remote")
+    def test_voices(self,remote):
+        remote.return_value={"voices":[dict(voice_id="abc", name="Sample")]}
+        self.assertEqual(u.dispatch("/voices",dict(key="demo"))[0],b'[["abc", "Sample"]]')
+        remote.return_value=b"audio"
+        self.assertEqual(u.dispatch("/speech",dict(key="test",voice="abc",text="hello")),
+                         (b"audio","audio/mpeg"))
+        self.assertEqual(remote.call_args.args[1]["xi-api-key"],"test")
+        self.assertEqual(remote.call_args.args[0],"https://api.elevenlabs.io/v1/text-to-speech/abc")
+
+    @patch.object(u, "remote")
+    def test_reject(self,remote):
+        with self.assertRaises(ValueError):
+            u.dispatch("/speech",dict(key="key",voice="../other",text="hello"))
+        with self.assertRaises(ValueError):
+            u.dispatch("/models",dict(key="key",provider="https://example.org"))
+        with self.assertRaises(ValueError):
+            u.dispatch("/models",dict(key="key\nbad",provider="Gemini"))
+        remote.assert_not_called()
